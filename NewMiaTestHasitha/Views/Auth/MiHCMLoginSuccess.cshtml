@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>MiHCM Login Success</title>
+    <script src="https://res.cdn.office.net/teams-js/2.0.0/js/MicrosoftTeams.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: #f3f2f1;
+            margin: 0;
+        }
+        .success-container {
+            text-align: center;
+            padding: 40px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .checkmark {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            display: inline-block;
+            background: #28a745;
+            color: white;
+            line-height: 50px;
+            font-size: 24px;
+            margin-bottom: 20px;
+        }
+        h2 {
+            color: #28a745;
+            margin-bottom: 10px;
+        }
+        p {
+            color: #666;
+            margin: 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="success-container">
+        <div class="checkmark">✓</div>
+        <h2>MiHCM Login Successful</h2>
+        <p>Completing authentication...</p>
+    </div>
+
+    <script>
+        console.log('MiHCM Login Success page loaded');
+        
+        // Initialize Teams SDK
+        if (typeof microsoftTeams !== 'undefined') {
+            console.log('Teams SDK available, initializing...');
+            microsoftTeams.app.initialize().then(() => {
+                console.log('Teams SDK initialized, notifying success...');
+                // Notify Teams that authentication succeeded
+                microsoftTeams.authentication.notifySuccess();
+            }).catch((error) => {
+                console.error('Teams initialization failed:', error);
+                // Fallback for non-Teams environment
+                handleNonTeamsEnvironment();
+            });
+        } else {
+            console.log('Teams SDK not available, using fallback...');
+            // Fallback for non-Teams environment
+            handleNonTeamsEnvironment();
+        }
+        
+        function handleNonTeamsEnvironment() {
+            if (window.opener) {
+                console.log('Sending success message to opener window...');
+                window.opener.postMessage({ 
+                    success: true, 
+                    dualSessionId: '@ViewBag.DualSessionId'
+                }, '*');
+                window.close();
+            } else {
+                console.log('No opener window, redirecting to main page...');
+                // Redirect to main page after a short delay
+                setTimeout(() => {
+                    window.location.href = '/';
+                }, 2000);
+            }
+        }
+    </script>
+</body>
+</html>

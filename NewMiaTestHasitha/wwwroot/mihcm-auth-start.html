@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+
+<!--This file is used during the MiHCM authentication flow to assist with retrieval of the access token.-->
+<html>
+  <head>
+    <title>MiHCM Authorize Start Page</title>
+    <meta charset="utf-8" />
+    <script src="https://res.cdn.office.net/teams-js/2.0.0/js/MicrosoftTeams.min.js"></script>
+    <style>
+      body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+        background: #f3f2f1;
+        margin: 0;
+      }
+      .loading {
+        text-align: center;
+        padding: 20px;
+        background: white;
+        border-radius: 8px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+      }
+      .spinner {
+        border: 4px solid #f3f3f3;
+        border-top: 4px solid #007acc;
+        border-radius: 50%;
+        width: 40px;
+        height: 40px;
+        animation: spin 1s linear infinite;
+        margin: 0 auto 20px;
+      }
+      @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="loading">
+      <div class="spinner"></div>
+      <p>Redirecting to MiHCM login...</p>
+    </div>
+
+    <script
+      src="https://res.cdn.office.net/teams-js/2.22.0/js/MicrosoftTeams.min.js"
+      integrity="sha384-WSG/sWulIv7rel5TnFlH8JTpxl2OxzZh9Lux2mIzBFiTRFvMBeFv9VURu/3vQdx"
+      crossorigin="anonymous"
+    ></script>
+
+    <script>
+      (function () {
+        console.log('MiHCM auth start page loaded');
+        
+        // Check if Teams SDK is available
+        if (typeof microsoftTeams === 'undefined') {
+          console.error('Microsoft Teams SDK not available');
+          document.querySelector('.loading p').textContent = 'Error: Microsoft Teams SDK not available';
+          return;
+        }
+
+        // Initialize Microsoft Teams first
+        microsoftTeams.app.initialize().then(() => {
+          console.log('Teams SDK initialized successfully');
+          
+          // Get parameters from URL
+          const urlParams = new URLSearchParams(window.location.search);
+          const dualSessionId = urlParams.get('dualSessionId');
+            const authority = urlParams.get('authority') || 'https://qalogin.mihcm.com';
+          const clientId = urlParams.get('clientId') || 'mia_2_0-test-hasitha';
+          const scope = urlParams.get('scope') || 'openid profile';
+          
+          console.log('Parameters:', {
+            dualSessionId,
+            authority,
+            clientId,
+            scope,
+            origin: window.location.origin
+          });
+          
+          if (!dualSessionId) {
+            console.error('No dual session ID provided');
+            document.querySelector('.loading p').textContent = 'Error: No dual session ID provided';
+            microsoftTeams.authentication.notifyFailure('No dual session ID provided');
+            return;
+          }
+
+          // Generate PKCE challenge
+          function generateCodeVerifier() {
+            const array = new Uint8Array(32);
+            crypto.getRandomValues(array);
+            return btoa(String.fromCharCode.apply(null, array))
+              .replace(/\+/g, '-')
+              .replace(/\//g, '_')
+              .replace(/=/g, '');
+          }
+
+          async function generateCodeChallenge(codeVerifier) {
+            const encoder = new TextEncoder();
+            const data = encoder.encode(codeVerifier);
+            const digest = await crypto.subtle.digest('SHA-256', data);
+            return btoa(String.fromCharCode.apply(null, new Uint8Array(digest)))
+              .replace(/\+/g, '-')
+              .replace(/\//g, '_')
+              .replace(/=/g, '');
+          }
+
+          async function startMiHCMAuth() {
+            try {
+              console.log('Starting MiHCM Teams authentication...');
+              document.querySelector('.loading p').textContent = 'Preparing authentication...';
+              
+              const state = dualSessionId; // Use dualSessionId as state parameter
+              
+              console.log('Authentication parameters:', {
+                authority,
+                clientId,
+                  redirectUri: `${window.location.origin}/signin-oidc`,
+                scope,
+                state
+              });
+              
+              // Construct MiHCM authorization URL
+                const redirectUri = `${window.location.origin}/signin-oidc`;
+              const authUrl = new URL(`${authority.replace(/\/$/, '')}/connect/authorize`);
+              
+              authUrl.searchParams.set('response_type', 'code');
+              authUrl.searchParams.set('client_id', clientId);
+              authUrl.searchParams.set('redirect_uri', redirectUri);
+              authUrl.searchParams.set('scope', scope);
+              authUrl.searchParams.set('state', state);
+              
+              console.log('Constructed authorization URL:', authUrl.toString());
+              document.querySelector('.loading p').textContent = 'Redirecting to MiHCM login...';
+              
+              // Add a small delay to show the message
+              setTimeout(() => {
+                console.log('Redirecting to MiHCM authorization endpoint...');
+                window.location.href = authUrl.toString();
+              }, 500);
+              
+            } catch (error) {
+              console.error('Error starting MiHCM authentication:', error);
+              document.querySelector('.loading p').textContent = 'Error: ' + error.message;
+              microsoftTeams.authentication.notifyFailure('Error starting MiHCM authentication: ' + error.message);
+            }
+          }
+
+          // Start the authentication flow
+          console.log('Initializing MiHCM authentication flow...');
+          startMiHCMAuth();
+          
+        }).catch(error => {
+          console.error('Error initializing Teams SDK:', error);
+          document.querySelector('.loading p').textContent = 'Error: Failed to initialize Teams SDK';
+        });
+      })();
+    </script>
+  </body>
+</html>

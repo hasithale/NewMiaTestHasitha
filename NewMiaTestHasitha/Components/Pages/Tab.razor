@@ -1,0 +1,233 @@
+﻿@page "/"
+@page "/tab"
+@using NewMiaTestHasitha.Components
+@using NewMiaTestHasitha.Models
+@using NewMiaTestHasitha.Services
+@using NewMiaTestHasitha.Components.Pages
+@inject IHttpContextAccessor HttpContextAccessor
+@inject ISessionService SessionService
+@inject IJavaScriptService JavaScriptService
+@inject IJSRuntime JSRuntime
+@inject NavigationManager Navigation
+
+@if (isLoading)
+{
+    <div style="display: flex; justify-content: center; align-items: center; min-height: 100vh;">
+        <div class="loading-spinner"></div>
+    </div>
+}
+else if (!isDualAuthenticated)
+{
+    @if (!isMicrosoftAuthenticated)
+    {
+        <Login />
+    }
+    else
+    {
+        <!-- Microsoft auth complete, show MiHCM login -->
+        <MiHCMLogin DualSessionId="@GetDualSessionId()" OnMiHCMAuthCompleted="HandleMiHCMCompleted" />
+    }
+}
+else
+{
+    <div>
+        <Welcome />
+    </div>
+}
+
+
+
+@code {
+    private bool isMicrosoftAuthenticated = false;
+    private bool isDualAuthenticated = false;
+    private bool isLoading = true;
+    private UserSession userSession;
+    private DualAuthSession dualAuthSession;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CheckAuthenticationStatus();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // Double-check authentication status after render
+            await CheckAuthenticationStatus();
+        }
+    }
+
+    private async Task CheckAuthenticationStatus()
+    {
+        try
+        {
+            isLoading = true;
+            StateHasChanged();
+
+            var httpContext = HttpContextAccessor.HttpContext;
+            
+            if (httpContext != null)
+            {
+                await CheckDualSessionCookie(httpContext);
+            }
+            else
+            {
+                // Fallback: check session via JavaScript (client-side)
+                await CheckSessionViaJavaScript();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error checking authentication status: {ex.Message}");
+            isMicrosoftAuthenticated = false;
+            isDualAuthenticated = false;
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task CheckDualSessionCookie(Microsoft.AspNetCore.Http.HttpContext httpContext)
+    {
+        try
+        {
+            // Check for dual session cookie first (new flow)
+            if (httpContext.Request.Cookies.TryGetValue("DualSessionId", out var dualSessionId) && 
+                !string.IsNullOrEmpty(dualSessionId))
+            {
+                dualAuthSession = await SessionService.GetDualSessionAsync(dualSessionId);
+                
+                if (dualAuthSession != null)
+                {
+                    // Check Microsoft authentication
+                    if (dualAuthSession.MicrosoftSession != null && !dualAuthSession.MicrosoftSession.IsExpired)
+                    {
+                        isMicrosoftAuthenticated = true;
+                        userSession = dualAuthSession.MicrosoftSession;
+                    }
+                    
+                    // Check MiHCM authentication
+                    if (dualAuthSession.MiHCMSession != null && !dualAuthSession.MiHCMSession.IsExpired)
+                    {
+                        isDualAuthenticated = true;
+                        
+                        // Update HttpContext items for other components
+                        httpContext.Items["IsAuthenticated"] = true;
+                        httpContext.Items["DualAuthSession"] = dualAuthSession;
+                        httpContext.Items["UserId"] = userSession.UserId;
+                        httpContext.Items["UserEmail"] = userSession.Email;
+                        httpContext.Items["UserName"] = userSession.Name;
+                    }
+                    else if (isMicrosoftAuthenticated)
+                    {
+                        // Microsoft auth complete but MiHCM pending - don't redirect, show MiHCM login UI
+                        // The UI will handle the redirect when user clicks the MiHCM login button
+                    }
+                }
+                else
+                {
+                    // Dual session not found or expired, remove cookie
+                    httpContext.Response.Cookies.Delete("DualSessionId");
+                }
+            }
+            
+            // Fallback: Check old single session cookie for backward compatibility
+            if (!isMicrosoftAuthenticated && httpContext.Request.Cookies.TryGetValue("SessionId", out var sessionId) && 
+                !string.IsNullOrEmpty(sessionId))
+            {
+                userSession = await SessionService.GetSessionAsync(sessionId);
+                
+                if (userSession != null && !userSession.IsExpired)
+                {
+                    // Old session found - treat as Microsoft auth only, need MiHCM auth
+                    isMicrosoftAuthenticated = true;
+                    // Don't redirect, let the UI handle showing MiHCM login
+                }
+                else
+                {
+                    // Old session expired, remove cookie
+                    httpContext.Response.Cookies.Delete("SessionId");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error checking dual session cookie: {ex.Message}");
+            isMicrosoftAuthenticated = false;
+            isDualAuthenticated = false;
+        }
+    }
+
+    private async Task CheckSessionViaJavaScript()
+    {
+        try
+        {
+            // Check for dual session cookie via JavaScript
+            var hasDualSession = await JavaScriptService.CheckAuthenticationStatusAsync();
+            
+            if (hasDualSession)
+            {
+                // Update the authentication status without redirecting
+                isDualAuthenticated = true;
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error calling JavaScript function: {ex.Message}");
+            isMicrosoftAuthenticated = false;
+            isDualAuthenticated = false;
+        }
+    }
+
+    private string GetDualSessionId()
+    {
+        var httpContext = HttpContextAccessor.HttpContext;
+        if (httpContext?.Request.Cookies.TryGetValue("DualSessionId", out var dualSessionId) == true)
+        {
+            return dualSessionId ?? "";
+        }
+        return dualAuthSession?.DualSessionId ?? "";
+    }
+
+    private async Task HandleMiHCMCompleted()
+    {
+        // MiHCM authentication completed, refresh the authentication status
+        await CheckAuthenticationStatus();
+    }
+}
+
+<script>
+    window.checkAuthenticationStatus = async function () {
+        try {
+            // Check if DualSessionId cookie exists (priority)
+            const cookies = document.cookie.split(';');
+            const dualSessionCookie = cookies.find(cookie => cookie.trim().startsWith('DualSessionId='));
+            
+            if (dualSessionCookie) {
+                // Make a request to check dual authentication status
+                const response = await fetch('/auth/dual-status');
+                const data = await response.json();
+                return data.isDualAuthenticated || false;
+            }
+            
+            // Fallback to old session check
+            const sessionCookie = cookies.find(cookie => cookie.trim().startsWith('SessionId='));
+            
+            if (sessionCookie) {
+                // Make a request to check if the session is still valid
+                const response = await fetch('/auth/status');
+                const data = await response.json();
+                return data.authenticated || false;
+            }
+            
+            return false;
+        } catch (error) {
+            console.error('Error checking authentication status:', error);
+            return false;
+        }
+    };
+</script>

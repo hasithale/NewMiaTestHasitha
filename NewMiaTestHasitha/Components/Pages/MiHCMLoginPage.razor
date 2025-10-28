@@ -1,0 +1,111 @@
+@page "/mihcm-login"
+@using NewMiaTestHasitha.Services
+@inject ISessionService SessionService
+@inject NavigationManager Navigation
+@inject ILogger<MiHCMLoginPage> Logger
+
+@if (isLoading)
+{
+    <div class="loading-page">
+        <div class="loading-spinner"></div>
+        <p>Loading authentication status...</p>
+    </div>
+}
+else if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="error-page">
+        <h3>Authentication Error</h3>
+        <p>@errorMessage</p>
+        <button class="retry-button" @onclick="CheckAuthenticationStatus">Try Again</button>
+        <button class="home-button" @onclick="GoHome">Go to Login</button>
+    </div>
+}
+else if (!string.IsNullOrEmpty(dualSessionId))
+{
+    <MiHCMLogin DualSessionId="@dualSessionId" OnMiHCMAuthCompleted="HandleMiHCMAuthCompleted" />
+}
+else
+{
+    <div class="error-page">
+        <h3>Session Not Found</h3>
+        <p>Microsoft authentication session not found. Please sign in with Microsoft first.</p>
+        <button class="home-button" @onclick="GoHome">Go to Login</button>
+    </div>
+}
+
+
+
+@code {
+    [SupplyParameterFromQuery] public string dualSessionId { get; set; } = "";
+    
+    private bool isLoading = true;
+    private string errorMessage = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CheckAuthenticationStatus();
+    }
+
+    private async Task CheckAuthenticationStatus()
+    {
+        try
+        {
+            isLoading = true;
+            errorMessage = "";
+            StateHasChanged();
+
+            // Check if dual session ID is provided in query parameter
+            if (string.IsNullOrEmpty(dualSessionId))
+            {
+                // Try to get from cookie
+                // This would need to be implemented in the component that can access HttpContext
+                errorMessage = "No dual session ID found. Please sign in with Microsoft first.";
+                isLoading = false;
+                StateHasChanged();
+                return;
+            }
+
+            // Verify that the dual session exists and Microsoft auth is completed
+            var dualSession = await SessionService.GetDualSessionAsync(dualSessionId);
+            if (dualSession?.MicrosoftSession == null)
+            {
+                errorMessage = "Microsoft authentication not found or expired. Please sign in with Microsoft first.";
+                isLoading = false;
+                StateHasChanged();
+                return;
+            }
+
+            // Check if MiHCM authentication is already completed
+            if (dualSession.MiHCMSession != null && !dualSession.MiHCMSession.IsExpired)
+            {
+                // Both authentications are complete, redirect to tab
+                Logger.LogInformation("Both authentications complete, redirecting to tab");
+                Navigation.NavigateTo("/tab", forceLoad: true);
+                return;
+            }
+
+            // Microsoft auth exists, MiHCM auth needed
+            isLoading = false;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error checking authentication status");
+            errorMessage = "An error occurred while checking authentication status.";
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task HandleMiHCMAuthCompleted()
+    {
+        // Redirect to tab page after successful MiHCM authentication
+        await Task.Delay(1000); // Brief delay to ensure session is saved
+        Navigation.NavigateTo("/tab", forceLoad: true);
+    }
+
+    private void GoHome()
+    {
+        Navigation.NavigateTo("/", forceLoad: true);
+    }
+}

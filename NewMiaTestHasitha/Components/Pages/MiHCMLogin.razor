@@ -1,0 +1,181 @@
+@using NewMiaTestHasitha.Services
+@inject IJavaScriptService JavaScriptService
+@inject NavigationManager Navigation
+@inject ILogger<MiHCMLogin> Logger
+
+<div class="mihcm-login-container">
+    <div class="mihcm-login-card">
+        <div class="login-header">
+            <div class="mihcm-logo">
+                <svg width="48" height="48" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+                    <rect width="48" height="48" rx="8" fill="#007acc"/>
+                    <text x="24" y="30" text-anchor="middle" fill="white" font-family="'Segoe UI', sans-serif" font-size="16" font-weight="600">Mi</text>
+                </svg>
+            </div>
+            <h3>Complete Your Authentication</h3>
+            <p>Microsoft authentication successful. Now sign in with your MiHCM account to continue.</p>
+        </div>
+        
+        <div class="login-content">
+            @if (isLoading)
+            {
+                <div class="loading">
+                    <div class="loading-spinner"></div>
+                    <p>Signing you in to MiHCM...</p>
+                </div>
+            }
+            else if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="error-message">
+                    <p>@errorMessage</p>
+                    <button class="retry-button" @onclick="ClearError">Try Again</button>
+                </div>
+            }
+            else
+            {
+                <button class="mihcm-signin-button" @onclick="SignInWithMiHCM" disabled="@isLoading">
+                    <div class="mihcm-icon">
+                        <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
+                            <rect width="20" height="20" rx="4" fill="#007acc"/>
+                            <text x="10" y="13" text-anchor="middle" fill="white" font-size="8" font-weight="600">Mi</text>
+                        </svg>
+                    </div>
+                    Sign in with MiHCM Account
+                </button>
+                
+                <div class="login-info">
+                    <p>This will open a new window to authenticate with MiHCM IdentityServer.</p>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+
+
+@code {
+    [Parameter] public string DualSessionId { get; set; } = string.Empty;
+    [Parameter] public EventCallback OnMiHCMAuthCompleted { get; set; }
+    
+    private bool isLoading = false;
+    private string errorMessage = "";
+
+    private async Task SignInWithMiHCM()
+    {
+        try
+        {
+            isLoading = true;
+            errorMessage = "";
+            StateHasChanged();
+
+            if (string.IsNullOrEmpty(DualSessionId))
+            {
+                errorMessage = "Session information missing. Please refresh and try again.";
+                isLoading = false;
+                StateHasChanged();
+                return;
+            }
+
+            Logger.LogInformation("Starting MiHCM popup authentication with dual session ID: {DualSessionId}", DualSessionId);
+            
+            // Use popup authentication similar to Microsoft Teams login
+            await JavaScriptService.InitializeMiHCMAuthAsync(DualSessionId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error initiating MiHCM authentication");
+            errorMessage = "An error occurred while initiating MiHCM authentication. Please try again.";
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void ClearError()
+    {
+        errorMessage = "";
+        StateHasChanged();
+    }
+}
+
+<script>
+    window.initializeMiHCMAuth = async function (dualSessionId) {
+        try {
+            if (!dualSessionId) {
+                throw new Error('Dual session ID is required for MiHCM authentication');
+            }
+
+            console.log('Starting MiHCM Teams popup authentication with session:', dualSessionId);
+
+            // Check if we're in Teams environment
+            if (typeof microsoftTeams === 'undefined') {
+                throw new Error('Microsoft Teams SDK not available. This application must be run within Microsoft Teams.');
+            }
+
+            // Initialize Teams SDK
+            await microsoftTeams.app.initialize();
+            console.log('Teams SDK initialized successfully');
+            
+            // Use Teams authentication popup
+            const authParams = {
+                url: `${window.location.origin}/mihcm-auth-start.html?dualSessionId=${encodeURIComponent(dualSessionId)}`,
+                width: 600,
+                height: 700
+            };
+
+            console.log('Opening Teams authentication popup with URL:', authParams.url);
+
+            microsoftTeams.authentication.authenticate({
+                url: authParams.url,
+                width: authParams.width,
+                height: authParams.height,
+                successCallback: function (result) {
+                    console.log('MiHCM Teams authentication successful');
+                    handleMiHCMAuthResult(result);
+                },
+                failureCallback: function (reason) {
+                    console.error('MiHCM Teams authentication failed:', reason);
+                    alert('MiHCM authentication failed1: ' + reason);
+                }
+            });
+
+        } catch (error) {
+            console.error('Error initializing MiHCM authentication:', error);
+            alert('Failed to initialize MiHCM authentication: ' + error.message);
+        }
+    };
+
+    async function handleMiHCMAuthResult(result) {
+    try {
+        console.log('Processing MiHCM auth result:', result);
+
+        // Check if result is undefined or empty
+        if (!result || result === 'undefined') {
+            console.log('No result data - authentication handled server-side');
+            // Since authentication was processed server-side, just reload
+            window.location.reload();
+            return;
+        }
+
+        // Try to parse as JSON if result contains data
+        let authResult;
+        try {
+            authResult = JSON.parse(result);
+        } catch (parseError) {
+            console.log('Result is not JSON, treating as simple success');
+            window.location.reload();
+            return;
+        }
+
+        if (authResult.success) {
+            console.log('MiHCM authentication completed successfully');
+            window.location.reload();
+        } else {
+            throw new Error(authResult.error || 'MiHCM authentication failed');
+        }
+
+    } catch (error) {
+        console.error('Error processing MiHCM authentication:', error);
+        alert(`MiHCM authentication failed: ${error.message}`);
+    }
+}
+</script>

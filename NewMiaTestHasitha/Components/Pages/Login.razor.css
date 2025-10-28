@@ -1,0 +1,131 @@
+.login-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+.login-card {
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+    padding: 40px;
+    max-width: 400px;
+    width: 100%;
+    text-align: center;
+}
+
+.login-header {
+    margin-bottom: 30px;
+}
+
+.microsoft-logo {
+    width: 48px;
+    height: 48px;
+    margin-bottom: 20px;
+}
+
+.login-header h2 {
+    color: #333;
+    margin: 0 0 10px 0;
+    font-size: 24px;
+    font-weight: 600;
+}
+
+.login-header p {
+    color: #666;
+    margin: 0;
+    font-size: 16px;
+}
+
+.sign-in-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+    padding: 12px 24px;
+    background: #0078d4;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    font-size: 16px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.2s;
+    margin-bottom: 20px;
+}
+
+.sign-in-button:hover:not(:disabled) {
+    background: #106ebe;
+}
+
+.sign-in-button:disabled {
+    background: #ccc;
+    cursor: not-allowed;
+}
+
+.microsoft-icon {
+    width: 20px;
+    height: 20px;
+}
+
+.loading {
+    text-align: center;
+    padding: 20px 0;
+}
+
+.loading p {
+    margin-top: 15px;
+    color: #666;
+}
+
+.loading-spinner {
+    border: 3px solid #f3f3f3;
+    border-top: 3px solid #0078d4;
+    border-radius: 50%;
+    width: 24px;
+    height: 24px;
+    animation: spin 1s linear infinite;
+    margin: 0 auto;
+}
+
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+.error-message {
+    background: #ffeaea;
+    border: 1px solid #ffcaca;
+    border-radius: 6px;
+    padding: 15px;
+    margin-bottom: 20px;
+    color: #d13438;
+}
+
+.retry-button {
+    background: #d13438;
+    color: white;
+    border: none;
+    padding: 8px 16px;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-top: 10px;
+}
+
+.retry-button:hover {
+    background: #b52d32;
+}
+
+.login-info {
+    margin-top: 20px;
+}
+
+.login-info p {
+    font-size: 12px;
+    color: #888;
+    line-height: 1.4;
+}

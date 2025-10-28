@@ -1,0 +1,199 @@
+@using Microsoft.AspNetCore.Components.Web
+@using System.Text.Json
+@using NewMiaTestHasitha.Services
+@inject IJSRuntime JSRuntime
+@inject IJavaScriptService JavaScriptService
+@inject HttpClient HttpClient
+@inject NavigationManager Navigation
+@inject IConfiguration Configuration
+
+<div class="login-container">
+    <div class="login-card">
+        <div class="login-header">
+            <img src="/images/microsoft-logo.svg" alt="Microsoft" class="microsoft-logo" />
+            <h2>Welcome to Microsoft Teams Tab</h2>
+            <p>Sign in with your Microsoft account to continue</p>
+        </div>
+        
+        <div class="login-content">
+            @if (isLoading)
+            {
+                <div class="loading">
+                    <div class="loading-spinner"></div>
+                    <p>Signing you in...</p>
+                </div>
+            }
+            else if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="error-message">
+                    <p>@errorMessage</p>
+                    <button class="retry-button" @onclick="ClearError">Try Again</button>
+                </div>
+            }
+            else
+            {
+                <button class="sign-in-button" @onclick="SignInWithMicrosoft" disabled="@isLoading">
+                    <svg class="microsoft-icon" viewBox="0 0 23 23">
+                        <path fill="#f25022" d="M1 1h10v10H1z"/>
+                        <path fill="#00a4ef" d="M12 1h10v10H12z"/>
+                        <path fill="#7fba00" d="M1 12h10v10H1z"/>
+                        <path fill="#ffb900" d="M12 12h10v10H12z"/>
+                    </svg>
+                    Sign in with Microsoft
+                </button>
+                
+                <div class="login-info">
+                    <p>By signing in, you agree to our terms of service and privacy policy.</p>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+
+
+@code {
+    private bool isLoading = false;
+    private string errorMessage = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+    }
+
+    private async Task SignInWithMicrosoft()
+    {
+        try
+        {
+            isLoading = true;
+            errorMessage = "";
+            StateHasChanged();
+
+            // Check if we're running in Microsoft Teams
+            var isInTeams = await JavaScriptService.CheckIfInTeamsAsync();
+
+            if (isInTeams)
+            {
+                // Use Teams authentication popup
+                await SignInWithTeams();
+            }
+            else
+            {
+                // Use regular OAuth flow
+                Navigation.NavigateTo("/auth/login", forceLoad: true);
+            }
+        }
+        catch
+        {
+            errorMessage = "An error occurred during sign-in. Please try again.";
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SignInWithTeams()
+    {
+        try
+        {
+            // Pass client ID to JavaScript
+            var clientId = Configuration["MicrosoftAuth:ClientId"] ?? "";
+            await JavaScriptService.InitializeTeamsAuthAsync(clientId);
+        }
+        catch
+        {
+            errorMessage = "Failed to initialize Teams authentication.";
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void ClearError()
+    {
+        errorMessage = "";
+        StateHasChanged();
+    }
+}
+
+<script>
+    window.checkIfInTeams = function () {
+        try {
+            return typeof microsoftTeams !== 'undefined';
+        } catch (error) {
+            return false;
+        }
+    };
+
+    window.initializeTeamsAuth = async function (clientId) {
+        try {
+            if (typeof microsoftTeams === 'undefined') {
+                throw new Error('Microsoft Teams SDK not available');
+            }
+
+            await microsoftTeams.app.initialize();
+            const authParams = {
+                url: `${window.location.origin}/auth-start.html?clientId=${encodeURIComponent(clientId)}&scope=${encodeURIComponent('https://graph.microsoft.com/User.Read openid profile email')}`,
+                width: 600,
+                height: 535
+            };
+
+            microsoftTeams.authentication.authenticate({
+                url: authParams.url,
+                width: authParams.width,
+                height: authParams.height,
+                successCallback: function (result) {
+                    // Parse the result
+                    const authResult = JSON.parse(result);
+                    
+                    // Send the authorization code to our backend
+                    fetch('/auth/teams-login', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                            code: authResult.code,
+                            codeVerifier: authResult.codeVerifier,
+                            redirectUri: authResult.redirectUri,
+                            state: 'teams-auth'
+                        })
+                    })
+                    .then(async response => {
+                        const data = await response.json();
+                        
+                        if (!response.ok) {
+                            console.error('Server error:', response.status, data);
+                            throw new Error(data.details || data.error || 'Server error');
+                        }
+                        
+                        return data;
+                    })
+                    .then(data => {
+                        if (data.success) {
+                            // Set dual session cookie for Microsoft authentication
+                            document.cookie = `DualSessionId=${data.dualSessionId}; path=/; SameSite=None; Secure`;
+                            
+                            // Redirect to MiHCM login page with dual session ID
+                            window.location.href = `/mihcm-login?dualSessionId=${encodeURIComponent(data.dualSessionId)}`;
+                        } else {
+                            throw new Error(data.error || 'Authentication failed');
+                        }
+                    })
+                    .catch(error => {
+                        console.error('Authentication error:', error);
+                        console.error('Error details:', error.message);
+                        alert(`Authentication failed1: ${error.message}`);
+                    });
+                },
+                failureCallback: function (reason) {
+                    console.error('Teams authentication failed:', reason);
+                    alert('Authentication failed. Please try again.');
+                }
+            });
+        } catch (error) {
+            console.error('Error initializing Teams authentication:', error);
+            
+            // Fallback to regular OAuth flow
+            window.location.href = '/auth/login';
+        }
+    };
+</script>

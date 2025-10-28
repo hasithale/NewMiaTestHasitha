@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+
+<!--This file is used during the MiHCM authentication flow to handle the callback and retrieve tokens.-->
+<html>
+  <head>
+    <title>MiHCM Authorize End Page</title>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+        background: #f3f2f1;
+        margin: 0;
+      }
+      .loading {
+        text-align: center;
+        padding: 20px;
+        background: white;
+        border-radius: 8px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+      }
+      .spinner {
+        border: 4px solid #f3f3f3;
+        border-top: 4px solid #007acc;
+        border-radius: 50%;
+        width: 40px;
+        height: 40px;
+        animation: spin 1s linear infinite;
+        margin: 0 auto 20px;
+      }
+      @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+      .error {
+        color: #d13438;
+        text-align: center;
+        padding: 20px;
+        background: white;
+        border-radius: 8px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+      }
+    </style>
+  </head>
+
+  <body>
+    <div id="content" class="loading">
+      <div class="spinner"></div>
+      <p>Processing MiHCM authentication...</p>
+    </div>
+
+    <script
+      src="https://res.cdn.office.net/teams-js/2.22.0/js/MicrosoftTeams.min.js"
+      integrity="sha384-WSG/sWulIv7rel5TnFlH8JTpxl2OxzZh9Lux2mIzBFiTRFvMBeFv9VURu/3vQdx"
+      crossorigin="anonymous"
+    ></script>
+
+    <script>
+      (function () {
+        
+        function showError(message) {
+          const content = document.getElementById('content');
+          content.innerHTML = `
+            <div class="error">
+              <h3>Authentication Error</h3>
+              <p>${message}</p>
+            </div>
+          `;
+        }
+        
+        function processAuthResult() {
+          try {
+            console.log('Processing MiHCM authentication result...');
+            console.log('Current URL:', window.location.href);
+            
+            // Get URL parameters
+            const urlParams = new URLSearchParams(window.location.search);
+            const code = urlParams.get('code');
+            const state = urlParams.get('state');
+            const error = urlParams.get('error');
+            const errorDescription = urlParams.get('error_description');
+            
+            console.log('URL Parameters:', {
+              code: code ? code.substring(0, 10) + '...' : 'null',
+              state,
+              error,
+              errorDescription
+            });
+            
+            // Check for errors
+            if (error) {
+              console.error('MiHCM authentication error:', error, errorDescription);
+              showError(`Authentication failed: ${errorDescription || error}`);
+              
+              // Notify Teams of failure if available
+              if (typeof microsoftTeams !== 'undefined') {
+                try {
+                  microsoftTeams.authentication.notifyFailure(errorDescription || error);
+                } catch (teamsError) {
+                  console.error('Error notifying Teams of failure:', teamsError);
+                }
+              }
+              return;
+            }
+            
+            if (!code) {
+              console.error('No authorization code received');
+              showError('No authorization code received');
+              
+              if (typeof microsoftTeams !== 'undefined') {
+                try {
+                  microsoftTeams.authentication.notifyFailure('No authorization code received');
+                } catch (teamsError) {
+                  console.error('Error notifying Teams of failure:', teamsError);
+                }
+              }
+              return;
+            }
+            
+            // Get stored auth data
+            const storedAuthData = sessionStorage.getItem('mihcm_auth_data');
+            console.log('Stored auth data exists:', !!storedAuthData);
+            
+            if (!storedAuthData) {
+              console.error('No stored authentication data found');
+              showError('Authentication session expired');
+              
+              if (typeof microsoftTeams !== 'undefined') {
+                try {
+                  microsoftTeams.authentication.notifyFailure('Authentication session expired');
+                } catch (teamsError) {
+                  console.error('Error notifying Teams of failure:', teamsError);
+                }
+              }
+              return;
+            }
+            
+            const authData = JSON.parse(storedAuthData);
+            console.log('Parsed auth data:', {
+              state: authData.state,
+              dualSessionId: authData.dualSessionId,
+              hasCodeVerifier: !!authData.codeVerifier
+            });
+            
+            // Verify state parameter
+            if (state !== authData.state) {
+              console.error('State parameter mismatch. Expected:', authData.state, 'Received:', state);
+              showError('Authentication state mismatch');
+              
+              if (typeof microsoftTeams !== 'undefined') {
+                try {
+                  microsoftTeams.authentication.notifyFailure('Authentication state mismatch');
+                } catch (teamsError) {
+                  console.error('Error notifying Teams of failure:', teamsError);
+                }
+              }
+              return;
+            }
+            
+            // Prepare the result for the parent window
+            const result = {
+              code: code,
+              state: state,
+              dualSessionId: authData.dualSessionId,
+              codeVerifier: authData.codeVerifier || '',
+                redirectUri: window.location.origin + '/signin-oidc'
+            };
+            
+            console.log('MiHCM authentication successful, prepared result:', {
+              hasCode: !!result.code,
+              state: result.state,
+              dualSessionId: result.dualSessionId,
+              hasCodeVerifier: !!result.codeVerifier
+            });
+            
+            // Clean up session storage
+            sessionStorage.removeItem('mihcm_auth_data');
+            
+            // Check if we're in Teams environment
+            const isInTeams = typeof microsoftTeams !== 'undefined';
+            console.log('Is in Teams environment:', isInTeams);
+            
+            if (isInTeams) {
+              try {
+                console.log('Notifying Teams of success...');
+                microsoftTeams.authentication.notifySuccess(JSON.stringify(result));
+              } catch (teamsError) {
+                console.error('Error notifying Teams of success:', teamsError);
+                // Fallback to postMessage
+                tryPostMessage(result);
+              }
+            } else {
+              // Fallback: post message to parent window
+              tryPostMessage(result);
+            }
+            
+          } catch (error) {
+            console.error('Error processing MiHCM auth result:', error);
+            showError('Error processing authentication result: ' + error.message);
+            
+            if (typeof microsoftTeams !== 'undefined') {
+              try {
+                microsoftTeams.authentication.notifyFailure('Error processing authentication result');
+              } catch (teamsError) {
+                console.error('Error notifying Teams of processing error:', teamsError);
+              }
+            }
+          }
+        }
+        
+        function tryPostMessage(result) {
+          console.log('Attempting postMessage to parent window...');
+          if (window.opener) {
+            try {
+              window.opener.postMessage({
+                type: 'mihcm_auth_success',
+                result: result
+              }, window.location.origin);
+              console.log('Successfully posted message to parent window');
+              setTimeout(() => window.close(), 1000);
+            } catch (postError) {
+              console.error('Error posting message to parent window:', postError);
+              showError('Unable to communicate with parent window');
+            }
+          } else {
+            console.error('No parent window available');
+            showError('Unable to communicate with parent window');
+            
+            // Try to post error message
+            try {
+              if (window.opener) {
+                window.opener.postMessage({
+                  type: 'mihcm_auth_error',
+                  error: 'Unable to communicate with parent window'
+                }, window.location.origin);
+              }
+            } catch (errorPostError) {
+              console.error('Failed to post error message:', errorPostError);
+            }
+          }
+        }
+        
+        // Initialize Teams and process result
+        if (typeof microsoftTeams !== 'undefined') {
+          microsoftTeams.app.initialize().then(() => {
+            console.log('Teams SDK initialized in auth-end page');
+            processAuthResult();
+          }).catch(error => {
+            console.error('Error initializing Teams:', error);
+            showError('Teams initialization failed: ' + error.message);
+          });
+        } else {
+          console.error('Teams SDK not available in auth-end page');
+          showError('This authentication method requires Microsoft Teams');
+        }
+        
+      })();
+    </script>
+  </body>
+</html>
